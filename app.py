@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlparse
 from PySide6.QtCore import QObject, Signal, Qt, QStandardPaths
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QComboBox, QFileDialog, QProgressBar, QPlainTextEdit, QMessageBox, QFrame, QScrollArea, QListWidget, QStackedWidget, QInputDialog, QDoubleSpinBox, QCheckBox)
+from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QComboBox, QFileDialog, QProgressBar, QPlainTextEdit, QMessageBox, QFrame, QScrollArea, QListWidget, QStackedWidget, QInputDialog, QDoubleSpinBox)
 
 from studio_history import StudioHistory
 from studio_tools import AUDIO, VIDEO, IMAGE, AudioOverlay, Tool, export_tool, overlay_audio
@@ -153,6 +153,8 @@ class Studio(QWidget):
         self.events.done.connect(self.finished)
         self.busy = False
         self.sources = ()
+        self.overlay_videos = ()
+        self.overlay_audio = None
         self.link_badges = {}
         self.buttons = []
 
@@ -180,7 +182,9 @@ class Studio(QWidget):
         self.pages = QStackedWidget()
         main.addWidget(self.pages, 1)
         self.navigation.currentRowChanged.connect(self.pages.setCurrentIndex)
-        tools = self.new_page('Dashboard')
+        self.home_page()
+        self.add_audio_page()
+        tools = self.new_page('Downloads & batch')
         tools.setContentsMargins(3, 8, 5, 4)
         tools.setSpacing(9)
         tools.addStretch()
@@ -310,6 +314,28 @@ class Studio(QWidget):
         self.navigation.addItem(title)
         return layout
 
+    def open_page(self, title):
+        match = self.navigation.findItems(title, Qt.MatchFlag.MatchExactly)
+        if match:
+            self.navigation.setCurrentItem(match[0])
+
+    def home_page(self):
+        page = self.new_page('Dashboard')
+        page.addWidget(self.label('What would you like to do?', 'section'))
+        page.addWidget(self.label('Add music or a voiceover to a video', 'fieldLabel'))
+        audio_actions = QHBoxLayout()
+        self.button(audio_actions, 'Add audio to a video', lambda: self.open_page('Add audio to video'), True)
+        self.button(audio_actions, 'Try with sample files', self.open_audio_sample)
+        audio_actions.addStretch()
+        page.addLayout(audio_actions)
+        page.addWidget(self.divider())
+        page.addWidget(self.label('Save an online video or extract audio from local files', 'fieldLabel'))
+        download_actions = QHBoxLayout()
+        self.button(download_actions, 'Downloads & batch', lambda: self.open_page('Downloads & batch'))
+        download_actions.addStretch()
+        page.addLayout(download_actions)
+        page.addStretch()
+
     def editor_page(self, title, tools):
         page = self.new_page(title)
         page.addWidget(self.label(title, 'section'))
@@ -339,12 +365,28 @@ class Studio(QWidget):
             self.button(actions, 'Run preset', lambda: self.start(picker.currentData()), True)
         page.addLayout(actions)
         if tools is VIDEO:
-            self.add_audio_panel(page)
+            audio_actions = QHBoxLayout()
+            self.button(audio_actions, 'Add or replace audio', self.open_audio_from_queue)
+            audio_actions.addStretch()
+            page.addLayout(audio_actions)
         page.addStretch()
 
-    def add_audio_panel(self, page):
-        page.addWidget(self.divider())
-        page.addWidget(self.label('Add or replace audio', 'section'))
+    def add_audio_page(self):
+        page = self.new_page('Add audio to video')
+        heading = QHBoxLayout()
+        heading.addWidget(self.label('Add audio to video', 'section'), 1)
+        self.button(heading, 'Load sample files', self.load_audio_sample)
+        page.addLayout(heading)
+        page.addWidget(self.label('1. Choose a video', 'fieldLabel'))
+        video_row = QHBoxLayout()
+        self.overlay_video_field = QLineEdit()
+        self.overlay_video_field.setReadOnly(True)
+        self.overlay_video_field.setAccessibleName('Videos to edit')
+        self.overlay_video_field.setPlaceholderText('No video selected')
+        video_row.addWidget(self.overlay_video_field, 1)
+        self.button(video_row, 'Choose video', self.choose_overlay_videos)
+        page.addLayout(video_row)
+        page.addWidget(self.label('2. Choose music or a voiceover', 'fieldLabel'))
         audio_row = QHBoxLayout()
         self.overlay_file = QLineEdit()
         self.overlay_file.setReadOnly(True)
@@ -353,26 +395,72 @@ class Studio(QWidget):
         audio_row.addWidget(self.overlay_file, 1)
         self.button(audio_row, 'Choose audio', self.choose_overlay_audio)
         page.addLayout(audio_row)
+        page.addWidget(self.label('3. Choose what happens to the original sound', 'fieldLabel'))
         options = QHBoxLayout()
-        self.mute_original = QCheckBox('Mute original video sound')
-        self.mute_original.setChecked(True)
-        options.addWidget(self.mute_original, 1)
-        self.button(options, 'Export with audio', self.start_audio_overlay, True)
+        self.original_sound = QComboBox()
+        self.original_sound.setAccessibleName('Original video sound')
+        self.original_sound.addItem('Replace original sound', True)
+        self.original_sound.addItem('Keep original sound and mix both', False)
+        options.addWidget(self.original_sound, 1)
+        self.button(options, 'Save new video', self.start_audio_overlay, True)
         page.addLayout(options)
+        page.addWidget(self.label('Saves a new MP4 in the folder below. Your original files stay untouched.', 'fieldLabel', wrap=True))
+        page.addStretch()
+
+    def choose_overlay_videos(self):
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, 'Choose video', '', 'Video (*.mp4 *.mov *.mkv *.webm *.avi *.m4v *.mpeg *.mpg);;All files (*)',
+        )
+        if paths:
+            self.set_overlay_videos(Path(path) for path in paths)
+
+    def set_overlay_videos(self, videos):
+        self.overlay_videos = tuple(dict.fromkeys(videos))
+        count = len(self.overlay_videos)
+        name = self.overlay_videos[0].name if count == 1 else f'{count} videos selected' if count else ''
+        self.overlay_video_field.setText(name)
+        self.overlay_video_field.setToolTip('\n'.join(str(video) for video in self.overlay_videos))
+
+    def open_audio_from_queue(self):
+        if self.sources:
+            self.set_overlay_videos(self.sources)
+        self.open_page('Add audio to video')
+
+    def open_audio_sample(self):
+        self.open_page('Add audio to video')
+        self.load_audio_sample()
+
+    def load_audio_sample(self):
+        samples = Path(__file__).with_name('assets') / 'samples'
+        video = samples / 'Sample video.mp4'
+        audio = samples / 'Sample music.wav'
+        if not video.is_file() or not audio.is_file():
+            QMessageBox.warning(self, 'Samples unavailable', 'Choose your own video and audio files to continue.')
+            return
+        self.set_overlay_videos([video])
+        self.set_overlay_audio(audio)
+        self.original_sound.setCurrentIndex(0)
 
     def choose_overlay_audio(self):
         path, _ = QFileDialog.getOpenFileName(
             self, 'Choose audio to add', '', 'Audio (*.wav *.mp3 *.m4a *.aac *.flac *.ogg *.opus *.wma);;All files (*)',
         )
         if path:
-            self.overlay_file.setText(path)
+            self.set_overlay_audio(Path(path))
+
+    def set_overlay_audio(self, audio):
+        self.overlay_audio = audio
+        self.overlay_file.setText(audio.name)
+        self.overlay_file.setToolTip(str(audio))
 
     def start_audio_overlay(self):
-        path = self.overlay_file.text()
-        if not path or not Path(path).is_file():
+        if not self.overlay_videos:
+            QMessageBox.warning(self, 'Video required', 'Choose the video you want to edit.')
+            return
+        if not self.overlay_audio or not self.overlay_audio.is_file():
             QMessageBox.warning(self, 'Audio required', 'Choose the audio file you want to add.')
             return
-        self.start(AudioOverlay(Path(path), self.mute_original.isChecked()))
+        self.start(AudioOverlay(self.overlay_audio, self.original_sound.currentData()), self.overlay_videos)
 
     def timing_control(self, row, name):
         row.addWidget(self.label(name, 'fieldLabel'))
@@ -603,13 +691,14 @@ class Studio(QWidget):
         self.status.setText(state)
         if n<0:self.bar.setRange(0,0)
         else:self.bar.setRange(0,100); self.bar.setValue(n)
-    def start(self,mode):
+    def start(self, mode, sources=None):
         if self.busy:return
         self.url.commit()
         urls = tuple(self.link_badges)
         if mode in ('download', 'audio_download') and not urls:
             return QMessageBox.warning(self, 'Links required', 'Paste one or more YouTube links.')
-        if mode not in ('download','audio_download') and not self.sources:return QMessageBox.warning(self,'Media required','Choose one or more media files first.')
+        sources = self.sources if sources is None else sources
+        if mode not in ('download','audio_download') and not sources:return QMessageBox.warning(self,'Media required','Choose one or more media files first.')
         self.busy=True
         self.url.setEnabled(False)
         self.link_queue.setEnabled(False)
@@ -617,7 +706,7 @@ class Studio(QWidget):
         self.current_operation = mode.label if isinstance(mode, (Tool, AudioOverlay)) else mode.replace('_', ' ').title()
         self.set_progress(-1)
         self.add_log(f'Starting {self.current_operation}')
-        args=(mode,urls,Path(self.out.text()).expanduser(),self.quality.currentText(),self.audio.currentText().lower(),self.sources)
+        args=(mode,urls,Path(self.out.text()).expanduser(),self.quality.currentText(),self.audio.currentText().lower(),sources)
         threading.Thread(target=self.work,args=args,daemon=True).start()
     def finished(self, error, downloaded):
         self.busy=False

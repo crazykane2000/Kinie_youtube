@@ -2,6 +2,7 @@ from PyInstaller.utils.hooks import collect_all
 
 data, binaries, hidden_imports = collect_all('yt_dlp')
 data.append(('assets/kinie-yt.png', 'assets'))
+data.append(('assets/samples', 'assets/samples'))
 analysis = Analysis(
     ['app.py'], binaries=binaries, datas=data, hiddenimports=hidden_imports,
     noarchive=False,
