@@ -59,11 +59,15 @@ Use **Browse** next to **Save to** if you want to select a different output fold
 | A media link fails | Open **Activity** for details. Check the link, your internet connection, Deno, and whether the downloader supports that source. |
 | Export finishes but the file is missing from view | Check the **Save to** path, then use **Open folder**. |
 
+## Install from the standalone Setup EXE
+
+If you received `CatpopsMediaStudio_Standalone_Setup.exe` from the publisher, open it, read the agreement, click **I Agree**, and finish installation. Open **Catpops Media Studio Pro** from the Start menu. This package includes Python, FFmpeg, FFprobe, and Deno. Online sources still require network access.
+
 ## Build a portable EXE or Windows installer
 
 - Run `build.bat` after setup. Open `dist\CatpopsMediaStudio\CatpopsMediaStudio.exe` and keep the full directory together, including `_internal`.
 - Run `build_installer.bat` with Inno Setup 6 available to create `dist\CatpopsMediaStudio_Setup.exe`. [Inno Setup downloads](https://jrsoftware.org/inno-setup/downloads)
-- The EXE and installer include Python. Install FFmpeg, FFprobe, and Deno separately as described above.
+- The portable EXE and the older `CatpopsMediaStudio_Setup.exe` include Python. Install FFmpeg, FFprobe, and Deno separately for those builds. To bundle them, use the [standalone NSIS build](DISTRIBUTION.md).
 
 Before distributing a build, review the [third-party notices](../THIRD_PARTY_NOTICES.txt).
 

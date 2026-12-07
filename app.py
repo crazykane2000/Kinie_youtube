@@ -8,9 +8,16 @@ from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QComboBox, QFileDialog, QProgressBar, QPlainTextEdit, QMessageBox, QFrame, QScrollArea, QListWidget, QStackedWidget, QInputDialog, QDoubleSpinBox)
 
 from studio_history import StudioHistory
-from studio_tools import AUDIO, VIDEO, IMAGE, AudioOverlay, Tool, export_tool, overlay_audio
+from studio_tools import AUDIO, VIDEO, IMAGE, AudioOverlay, Tool, export_tool, has_audio, overlay_audio
 
 APP_NAME = 'Catpops Media Studio Pro'
+
+
+def bundled_engine(name):
+    if not getattr(sys, 'frozen', False):
+        return None
+    executable = Path(sys.executable).parent / 'engines' / f'{name}.exe'
+    return str(executable) if executable.is_file() else None
 
 MEDIA_EXTENSIONS = ('.mp4', '.mkv', '.mov', '.webm', '.avi', '.m4v',
                     '.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.png', '.jpg', '.jpeg', '.webp', '.tiff', '.bmp', '.gif')
@@ -734,6 +741,9 @@ class Studio(QWidget):
         while q.exists():q=p.with_name(f'{p.stem}_{n}{p.suffix}'); n+=1
         return q
     def ffmpeg(self):
+        bundled = bundled_engine('ffmpeg')
+        if bundled:
+            return bundled
         for p in [Path(sys.executable).parent/'ffmpeg.exe',Path(getattr(sys,'_MEIPASS',Path(__file__).parent))/'ffmpeg.exe']:
             if p.exists():return str(p)
         p=shutil.which('ffmpeg')
@@ -808,6 +818,9 @@ class Studio(QWidget):
             'windowsfilenames': True,
             'merge_output_format': 'mp4',
         }
+        deno = bundled_engine('deno')
+        if deno:
+            options['js_runtimes'] = {'deno': {'path': deno}}
         if mode == 'audio_download':
             options['format'] = 'bestaudio/best'
             options['postprocessors'] = [{
@@ -882,7 +895,33 @@ class Studio(QWidget):
         if self.busy:event.ignore(); QMessageBox.information(self,'Processing','Please finish the current operation before closing.')
         else:event.accept()
 
+def verify_standalone_bundle():
+    ffmpeg = bundled_engine('ffmpeg')
+    ffprobe = bundled_engine('ffprobe')
+    deno = bundled_engine('deno')
+    if not all((ffmpeg, ffprobe, deno)):
+        return 1
+    samples = Path(__file__).with_name('assets') / 'samples'
+    creation_flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+
+    def check(args):
+        subprocess.run(args, check=True, timeout=45, capture_output=True, creationflags=creation_flags)
+
+    try:
+        check([deno, '--version'])
+        with TemporaryDirectory() as directory:
+            out = Path(directory)
+            video = samples / 'Sample video.mp4'
+            task = AudioOverlay(samples / 'Sample music.wav', True)
+            result = overlay_audio(ffmpeg, task, video, out, check, lambda path: path)
+            return 0 if has_audio(ffmpeg, result) else 1
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return 1
+
+
 if __name__=='__main__':
+    if sys.argv[1:] == ['--verify-bundle']:
+        sys.exit(verify_standalone_bundle())
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName('Catpops')

@@ -12,6 +12,10 @@
 
 The [installation guide](docs/INSTALLATION.md) covers official downloads, dependency checks, common fixes, and how to build the Windows EXE or installer. GitHub's **Download ZIP** contains the source code.
 
+## One-file Windows installer
+
+The project can build `CatpopsMediaStudio_Standalone_Setup.exe` with Python, FFmpeg, FFprobe, and Deno included. Setup shows the [installation agreement](installer/INSTALLATION_AGREEMENT.txt) before installing. The [distribution guide](docs/DISTRIBUTION.md) covers building, testing, and reviewing the bundled dependencies.
+
 ## What you can do
 
 | Task | Workspace |
@@ -46,4 +50,4 @@ To edit your own files, open **Add audio to video** and use **Choose video** and
 
 ## Project status
 
-This is a development build. Advanced AI, Adobe editing workflows, and signed updates are tracked in the [implementation plan](IMPLEMENTATION_PLAN.md). Review the [third-party notices](THIRD_PARTY_NOTICES.txt) before redistributing a build.
+Catpops application code is licensed under [GPL-3.0-or-later](LICENSE). Bundled components retain their own licenses. Advanced AI, Adobe editing workflows, and signed updates are tracked in the [implementation plan](IMPLEMENTATION_PLAN.md). See the [third-party notices](THIRD_PARTY_NOTICES.txt) and [distribution guide](docs/DISTRIBUTION.md) before sharing a binary build.

@@ -1,4 +1,7 @@
-Catpops Media Studio Pro - development dependency inventory
+Catpops Media Studio Pro - dependency inventory
+
+Catpops application code is offered under the GNU GPL version 3 or later.
+https://github.com/crazykane2000/Kinie_youtube
 
 Qt for Python (PySide6 and Shiboken): LGPLv3/GPLv3 or commercial terms.
 https://doc.qt.io/qtforpython-6/licenses.html
@@ -9,13 +12,17 @@ https://github.com/yt-dlp/yt-dlp#license
 PyInstaller: GPL with a special exception for bundles built with PyInstaller. Bundled components retain their own terms.
 https://pyinstaller.org/en/stable/license.html
 
-FFmpeg and FFprobe: External prerequisites. Licensing depends on the exact build and enabled components.
+FFmpeg and FFprobe: Included in the standalone installer as separate programs. Licensing depends on the exact build and enabled components. The local Gyan essentials build reports GPL-enabled, version-3 configuration. Refer to BUNDLED_COMPONENTS.txt for the exact installed binary versions and hashes.
 https://www.ffmpeg.org/legal.html
+https://www.gyan.dev/ffmpeg/builds/
 
-Deno: External prerequisite. Its repository includes the license and third-party notices.
+Deno: Included in the standalone installer as a separate program. Deno's MIT license and upstream dependency records apply.
 https://github.com/denoland/deno/blob/main/LICENSE.md
 
-Inno Setup: The compiler used for this development installer reported non-commercial use only. Confirm the applicable Inno Setup terms before using the compiler or packaging a commercial release.
+NSIS: The standalone installer uses NSIS, including its LZMA compression component. Consult the NSIS license page for its component-specific terms.
+https://nsis.sourceforge.io/License
+
+Inno Setup: Used only by the separate legacy setup target. The compiler installed for that target reported non-commercial use only.
 https://jrsoftware.org/inno-setup
 
 Python is bundled by PyInstaller. Review Python and the locked transitive dependencies individually before any public distribution. This inventory does not constitute a completed redistribution review.
