@@ -1,31 +1,49 @@
 ﻿# Catpops Media Studio Pro
 
-This development build provides a Windows desktop downloader and offline media workspace. The app stores preferences and operation summaries in a local SQLite database. It has no account or paid API requirement.
+**A Windows desktop app for adding audio to video, extracting audio in bulk, and converting media offline.** Use it to replace the sound in an MP4, add a voiceover or background music, or export audio from several videos in one go. Local editing runs on your PC without an account or paid API.
 
-## Run
+[Windows installation guide](docs/INSTALLATION.md) · [Try the included samples](#try-the-sample-video-and-music) · [Screenshots](#screenshots)
 
-1. Install Python 3.14 for the tested development environment, FFmpeg with FFprobe, and Deno. Other Python versions require separate dependency validation.
-2. Run `setup.bat` and open a fresh terminal if dependency installers changed PATH.
-3. Run `run.bat`.
+## Windows quick start
 
-The portable build and the installer include the Python runtime. FFmpeg, FFprobe and Deno are external prerequisites, and optional Demucs uses a separate Python environment when running from an EXE.
+1. On GitHub, select **Code → Download ZIP** and extract the ZIP to a folder.
+2. Install **64-bit Python 3.14**, then run `setup.bat` in the extracted folder.
+3. Open a fresh terminal if setup installed FFmpeg or Deno. Double-click `run.bat` to launch.
 
-## Use
+The [installation guide](docs/INSTALLATION.md) covers official downloads, dependency checks, common fixes, and how to build the Windows EXE or installer. GitHub's **Download ZIP** contains the source code.
 
-- **Dashboard** provides shortcuts to the audio-replacement workflow and batch downloads. **Try with sample files** loads a four-second demo video and a separate demo music track so you can save a test export right away.
-- **Downloads & batch** accepts pasted media URLs as removable badges. Choose a maximum resolution for video or an audio file format, then download the batch. Resolution is a cap and actual results depend on the source. Download only media you are authorized to obtain.
-- **Local media** accepts files, folders and drag-and-drop. Extract audio, export MP4 or silent video, or request optional Demucs vocals.
-- **Video Studio** adds compression, portrait and landscape fit, rotation, horizontal flip, first-frame extraction and GIF export. Set start and duration to trim the input.
-- **Add audio to video** lets you choose videos, choose an audio track, and save a new MP4. **Replace original sound** mutes the source, while **Keep original sound and mix both** preserves it. A shorter replacement track is padded with silence. Open this workspace from Video Studio to reuse its current queue.
-- **Audio Studio** adds WAV, MP3, FLAC and Opus presets, loudness normalization, fade-in and mono conversion. Set start and duration to trim the input.
-- **Image Studio** adds PNG, JPEG and WebP conversion, resizing and metadata removal via decoded PNG export.
-- **History** shows recent operation results. **Settings** saves light or dark appearance. Press **Ctrl+K** to open a workspace.
+## What you can do
 
-## Build and verify
+| Task | Workspace |
+| --- | --- |
+| Add music or a voiceover to a video, mute the original audio, or mix both tracks | **Add audio to video** |
+| Extract audio from multiple videos as WAV, MP3, FLAC, or AAC | **Downloads & batch → Local media** |
+| Export an MP4 with audio, make a silent video, or save separate audio and video files | **Downloads & batch → Local media** |
+| Trim, compress, resize, rotate, export a GIF, or capture the first frame | **Video Studio** |
+| Trim, normalize loudness, fade in, convert to mono, or export audio | **Audio Studio** |
+| Convert images to PNG, JPEG, or WebP and resize or strip metadata | **Image Studio** |
+| Paste multiple media URLs and download video or audio where supported | **Downloads & batch → Smart Downloader** |
 
-- `build.bat` creates `dist\CatpopsMediaStudio\CatpopsMediaStudio.exe`. Keep the entire output folder together.
-- `build_installer.bat` creates `dist\CatpopsMediaStudio_Setup.exe` using Inno Setup 6.
-- `python -m unittest discover -s tests` runs local integration checks with FFmpeg and FFprobe on PATH.
-- `requirements-lock.txt` records the exact installed Windows development dependencies used for this build.
+Local media editing works offline after setup. Online downloads need internet access and platform availability can change. Download only media you are authorized to obtain.
 
-This is a development build. Live platform downloads, local AI model workflows, editing-assistant integration, signed updates and commercial redistribution remain pending validation or implementation. Review THIRD_PARTY_NOTICES.txt before packaging a public distribution.
+## Try the sample video and music
+
+1. Open **Dashboard → Try with sample files** to load the included four-second video and music track.
+2. Select **Replace original sound** to hear the new track by itself, or **Keep original sound and mix both** to hear both tracks.
+3. Click **Save new video**, then **Open folder** to find the exported MP4.
+
+To edit your own files, open **Add audio to video** and use **Choose video** and **Choose audio**. Catpops saves a new file in the selected output folder.
+
+## Screenshots
+
+### Windows dashboard and quick-start options
+
+![Catpops Media Studio Pro Windows dashboard with shortcuts to add audio, try sample files, and open batch downloads](docs/screenshots/catpops-media-studio-windows-dashboard.png)
+
+### Replace video audio or mix in a new track
+
+![Catpops Media Studio Pro audio replacement editor with sample MP4 and WAV files loaded and Replace original sound selected](docs/screenshots/add-audio-to-video-windows.png)
+
+## Project status
+
+This is a development build. Advanced AI, Adobe editing workflows, and signed updates are tracked in the [implementation plan](IMPLEMENTATION_PLAN.md). Review the [third-party notices](THIRD_PARTY_NOTICES.txt) before redistributing a build.
