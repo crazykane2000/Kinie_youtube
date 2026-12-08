@@ -22,6 +22,7 @@ The project can build `CatpopsMediaStudio_Standalone_Setup.exe` with Python, FFm
 | --- | --- |
 | Add music or a voiceover to a video, mute the original audio, or mix both tracks | **Add audio to video** |
 | Extract audio from multiple videos as WAV, MP3, FLAC, or AAC | **Downloads & batch → Local media** |
+| Save an MP3 and a plain-text speech transcript | **Downloads & batch → MP3 + transcript** under links or local media |
 | Export an MP4 with audio, make a silent video, or save separate audio and video files | **Downloads & batch → Local media** |
 | Trim, compress, resize, rotate, export a GIF, or capture the first frame | **Video Studio** |
 | Trim, normalize loudness, fade in, convert to mono, or export audio | **Audio Studio** |
@@ -30,9 +31,26 @@ The project can build `CatpopsMediaStudio_Standalone_Setup.exe` with Python, FFm
 
 Local media editing works offline after setup. Online downloads need internet access and platform availability can change. Download only media you are authorized to obtain.
 
+### MP3 and transcripts
+
+For local media, open **Dashboard → Add local files**, select an action, and click
+**Export**. Use **Open** or **Read transcript** under **Exported files** to access
+the result from the app.
+
+In **Downloads & batch**, queue a supported link or add a local video, then select
+**MP3 + transcript** in that section. The app saves a 320 kbps MP3 and a matching
+UTF-8 `.txt` file in the output folder. Link exports use a separate subfolder per download.
+The first transcription downloads a multilingual speech model. Transcription runs
+locally and automatically detects the spoken language.
+
+Install the optional engine once from the project folder with
+`.venv\Scripts\python -m pip install faster-whisper` (source) or
+`python -m pip install faster-whisper` with Python on PATH (Windows executable).
+If transcription fails, the MP3 is still available and Activity shows the error.
+
 ## Try the sample video and music
 
-1. Open **Dashboard → Try with sample files** to load the included four-second video and music track.
+1. Open **Add audio to video** from the icon sidebar, then click **Load sample files** to load the included four-second video and music track.
 2. Select **Replace original sound** to hear the new track by itself, or **Keep original sound and mix both** to hear both tracks.
 3. Click **Save new video**, then **Open folder** to find the exported MP4.
 

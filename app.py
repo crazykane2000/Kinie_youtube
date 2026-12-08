@@ -3,14 +3,40 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlparse
-from PySide6.QtCore import QObject, Signal, Qt, QStandardPaths
-from PySide6.QtGui import QIcon, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QComboBox, QFileDialog, QProgressBar, QPlainTextEdit, QMessageBox, QFrame, QScrollArea, QListWidget, QStackedWidget, QInputDialog, QDoubleSpinBox)
+from PySide6.QtCore import QObject, Signal, Qt, QStandardPaths, QSize, QByteArray, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QComboBox, QDialog, QFileDialog, QProgressBar, QPlainTextEdit, QMessageBox, QFrame, QScrollArea, QListWidget, QListWidgetItem, QStackedWidget, QInputDialog, QDoubleSpinBox, QSizePolicy)
 
 from studio_history import StudioHistory
 from studio_tools import AUDIO, VIDEO, IMAGE, AudioOverlay, Tool, export_tool, has_audio, overlay_audio
 
 APP_NAME = 'Catpops Media Studio Pro'
+LINK_MODES = ('download', 'audio_download', 'transcript_download')
+TRANSCRIBE_SCRIPT = r"""
+import sys
+import wave
+from pathlib import Path
+
+try:
+    from faster_whisper import WhisperModel
+except ModuleNotFoundError as error:
+    if error.name != 'faster_whisper':
+        raise
+    raise SystemExit('Install the transcription engine with: python -m pip install faster-whisper')
+
+import numpy as np
+
+with wave.open(sys.argv[1], 'rb') as pcm:
+    samples = np.frombuffer(pcm.readframes(pcm.getnframes()), dtype='<i2')
+audio = samples.astype(np.float32) / 32768.0
+model = WhisperModel('small', device='cpu', compute_type='int8')
+segments, _ = model.transcribe(audio, vad_filter=True)
+lines = [text for segment in segments if (text := segment.text.strip())]
+if not lines:
+    raise SystemExit('No speech detected. The MP3 was saved.')
+Path(sys.argv[2]).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+"""
 
 
 def bundled_engine(name):
@@ -21,61 +47,102 @@ def bundled_engine(name):
 
 MEDIA_EXTENSIONS = ('.mp4', '.mkv', '.mov', '.webm', '.avi', '.m4v',
                     '.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.png', '.jpg', '.jpeg', '.webp', '.tiff', '.bmp', '.gif')
+VIDEO_FILTER = 'Video (*.mp4 *.mkv *.mov *.webm *.avi *.m4v)'
+AUDIO_FILTER = 'Audio (*.wav *.mp3 *.m4a *.aac *.flac *.ogg *.opus *.wma)'
+WORKSPACE_ICONS = {
+    'Dashboard': 'M3 10 12 3l9 7v10H3z M9 20v-6h6v6',
+    'Add audio to video': 'M3 6h11v12H3z M7 12h3 M16 10l5-3v10l-5-3z',
+    'Downloads & batch': 'M12 3v12m-4-4 4 4 4-4 M4 16v5h16v-5',
+    'Video Studio': 'M3 5h18v14H3z M10 9l5 3-5 3z',
+    'Audio Studio': 'M3 11v2m4-5v8m5-12v16m5-11v6m4-4v2',
+    'Image Studio': 'M3 4h18v16H3z M3 17l5-5 4 4 3-3 6 6 M16 8h.01',
+    'History': 'M12 7v5l3 2 M12 3a9 9 0 1 0 .01 0z',
+    'Settings': 'M4 6h16M4 12h16M4 18h16 M8 4v4m8 2v4m-6 2v4',
+}
 
 
 STYLESHEET = """
-QWidget { color: #20242d; font-family: Inter, "Segoe UI"; font-size: 13px; }
+QWidget { color: #20242d; font-family: "Segoe UI"; font-size: 13px; font-weight: 400; }
 QWidget#window { background: transparent; }
-QFrame#shell { background: #ffffff; border: 1px solid #e1e4e9; border-radius: 5px; }
-QLabel#brand { font-size: 17px; font-weight: 500; }
-QListWidget#navigation { background: #f8f9fb; border: 1px solid #e1e4e9; border-radius: 5px; outline: 0; padding: 6px; }
-QListWidget#navigation::item { padding: 8px; }
-QListWidget#navigation::item:selected { background: #ffe5eb; color: #9c0021; border-radius: 4px; }
-QLabel#section { font-size: 18px; font-weight: 500; }
+QFrame#shell { background: #edf0ef; border: 1px solid #d3dbd7; border-radius: 3px; }
+QLabel#brand { font-size: 15px; font-weight: 500; }
+QListWidget#navigation { background: #ffffff; border: 1px solid #e1e4e9; border-radius: 3px; outline: 0; padding: 5px; }
+QListWidget#navigation::item { padding: 0 10px; border-radius: 3px; }
+QListWidget#navigation::item:hover { background: #f0f2f6; }
+QListWidget#navigation::item:selected { background: #dcfa78; }
+QListWidget#navigation:focus { border: 1px solid #727d91; }
+QFrame#surface { background: #ffffff; border: 1px solid #e1e4e9; border-radius: 3px; }
+QFrame#feature { background: qlineargradient(x1:0, y1:1, x2:1, y2:0, stop:0 #f8fcff, stop:0.56 #e5f4fc, stop:1 #a7d7f6); border-radius: 3px; }
+QLabel#pageTitle { font-size: 25px; font-weight: 500; }
+QLabel#section { font-size: 16px; font-weight: 500; }
 QLabel#fieldLabel, QLabel#source { color: #535b68; }
 QFrame#divider { background: #e7e9ee; }
 QScrollArea#linkQueue { border: 0; background: transparent; }
+QScrollArea#workspaceScroll, QWidget#workspaceContent { border: 0; background: transparent; }
 QWidget#linkList { background: #ffffff; }
-QFrame#linkBadge { background: #f3f4f7; border: 1px solid #e1e4e9; border-radius: 5px; }
+QFrame#linkBadge { background: #f3f4f7; border: 1px solid #e1e4e9; border-radius: 3px; }
+QLabel#fileCount { background: #dcfa78; color: #25332e; border-radius: 3px; padding: 4px 8px; }
+QLabel#emptyQueue { background: #f8f9fb; border: 1px dashed #b5bdca; border-radius: 3px; padding: 12px; }
+QListWidget#fileQueue { background: #f8f9fb; border: 1px solid #e1e4e9; border-radius: 3px; }
+QFrame#fileRow { border-bottom: 1px solid #e1e4e9; }
 QPushButton#removeLink { background: transparent; border-color: transparent; padding: 0; }
 QPushButton#removeLink:hover, QPushButton#removeLink:focus { background: #e8ebf0; border-color: #b5bdca; }
-QLineEdit, QComboBox, QPlainTextEdit {
-    background: #f8f9fb; border: 1px solid #e1e4e9; border-radius: 5px; padding: 8px 10px;
-    selection-background-color: #be0028; selection-color: white;
+QLineEdit, QComboBox, QPlainTextEdit, QDoubleSpinBox {
+    background: #f8f9fb; border: 1px solid #e1e4e9; border-radius: 3px; padding: 8px 10px;
+    selection-background-color: #25332e; selection-color: white;
 }
 QComboBox QAbstractItemView { background: #ffffff; selection-background-color: #dcece3; selection-color: #20242d; }
 QPushButton {
-    background: #f8f9fb; border: 1px solid #e1e4e9; border-radius: 5px;
-    padding: 8px 13px; font-weight: 500;
+    background: #f8f9fb; border: 1px solid #e1e4e9; border-radius: 3px;
+    padding: 8px 13px;
 }
 QPushButton:hover, QPushButton:checked { background: #f0f2f6; border-color: #b5bdca; }
-QPushButton[primary="true"] { background: #d5002b; border-color: #d5002b; color: white; }
-QPushButton[primary="true"]:hover { background: #b10024; }
-QPushButton:disabled { background: #f0f1f4; border-color: #e6e8ec; color: #626b79; }
-QPushButton:focus, QLineEdit:focus, QComboBox:focus { border: 1px solid #727d91; }
-QPushButton[primary="true"]:focus { border-color: #ff91a7; }
+QPushButton[primary="true"] { background: #dcfa78; border-color: #dcfa78; color: #25332e; }
+QPushButton[primary="true"]:hover { background: #c8eb58; }
+QPushButton:disabled, QPushButton[primary="true"]:disabled { background: #f0f1f4; border-color: #e6e8ec; color: #626b79; }
+QPushButton:focus, QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus { border: 1px solid #727d91; }
+QPushButton[primary="true"]:focus { border-color: #43572d; }
 QPushButton[windowControl="true"] { background: transparent; border-color: transparent; padding: 0; font-family: "Segoe UI Symbol"; font-size: 15px; font-weight: 400; }
 QPushButton[windowControl="true"]:hover { background: #f0f2f6; }
 QPushButton[windowControl="true"]:focus { border-color: #727d91; }
 QPushButton#closeWindow:hover { background: #f9e4e4; color: #9d2e36; }
 QProgressBar { border: 0; background: #eceef2; border-radius: 3px; }
-QProgressBar::chunk { background: #ff0033; border-radius: 3px; }
+QProgressBar::chunk { background: #9ab948; border-radius: 3px; }
 """
 
 
 class Events(QObject):
     log = Signal(str)
     progress = Signal(int)
+    output = Signal(object)
     done = Signal(str, object)
 
+def workspace_icon(path):
+    icon = QIcon()
+    for mode, color in ((QIcon.Mode.Normal, '#75848b'), (QIcon.Mode.Selected, '#25332e')):
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+               f'<path d="{path}" fill="none" stroke="{color}" stroke-width="1.7"'
+               ' stroke-linejoin="round" stroke-linecap="round"/></svg>')
+        pixmap = QPixmap(44, 44)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        QSvgRenderer(QByteArray(svg.encode())).render(painter)
+        painter.end()
+        pixmap.setDevicePixelRatio(2)
+        icon.addPixmap(pixmap, mode)
+    return icon
+
+
 class TitleBar(QWidget):
-    def __init__(self, window, icon):
+    def __init__(self, window):
         super().__init__(window)
         self.studio = window
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 0, 2, 0)
         mark = QLabel()
-        mark.setPixmap(icon.pixmap(34, 34))
+        mark.setPixmap(window.windowIcon().pixmap(34, 34))
+        mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        mark.setFixedSize(34, 34)
         layout.addWidget(mark)
         layout.addWidget(window.label(APP_NAME, 'brand'))
         layout.addStretch()
@@ -141,6 +208,70 @@ class LinkInput(QPlainTextEdit):
             self.submitted.emit(text)
 
 
+class FileNameLabel(QLabel):
+    def __init__(self, path):
+        super().__init__(path.name)
+        self.name = path.name
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setAccessibleName(path.name)
+        self.setToolTip(str(path))
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.setText(self.fontMetrics().elidedText(self.name, Qt.TextElideMode.ElideMiddle, self.width()))
+
+
+class FileQueue(QWidget):
+    def __init__(self, remove):
+        super().__init__()
+        self.remove = remove
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(7)
+        self.count = QLabel()
+        self.count.setObjectName('fileCount')
+        layout.addWidget(self.count, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.empty = QLabel('No files added. Drop files here or choose files below.')
+        self.empty.setObjectName('emptyQueue')
+        self.empty.setWordWrap(True)
+        layout.addWidget(self.empty)
+        self.files = QListWidget()
+        self.files.setObjectName('fileQueue')
+        self.files.setAccessibleName('Files ready for export')
+        self.files.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        layout.addWidget(self.files)
+        self.set_files(())
+
+    def set_files(self, paths):
+        self.files.clear()
+        count = len(paths)
+        self.count.setText('1 file added' if count == 1 else f'{count} files added')
+        self.count.setVisible(bool(count))
+        self.files.setVisible(bool(count))
+        self.empty.setVisible(not count)
+        if not count:
+            return
+        self.files.setFixedHeight(38 * min(count, 3) + 2)
+        for path in paths:
+            item = QListWidgetItem()
+            item.setData(Qt.ItemDataRole.AccessibleTextRole, path.name)
+            item.setSizeHint(QSize(0, 38))
+            self.files.addItem(item)
+            row = QFrame()
+            row.setObjectName('fileRow')
+            layout = QHBoxLayout(row)
+            layout.setContentsMargins(10, 3, 6, 3)
+            layout.addWidget(FileNameLabel(path), 1)
+            remove = QPushButton('Remove')
+            remove.setAccessibleName(f'Remove {path.name}')
+            remove.setToolTip(f'Remove {path.name} from the queue')
+            remove.setFixedHeight(29)
+            remove.clicked.connect(lambda _checked=False, file=path: self.remove(file))
+            layout.addWidget(remove)
+            self.files.setItemWidget(item, row)
+
+
 class Studio(QWidget):
     def __init__(self, data_directory=None):
         super().__init__()
@@ -153,13 +284,15 @@ class Studio(QWidget):
         self.setAcceptDrops(True)
         icon = QIcon(str(Path(__file__).with_name('assets') / 'kinie-yt.png'))
         self.setWindowIcon(icon)
-        self.resize(1050, 650)
+        self.resize(1120, 685)
         self.events = Events()
         self.events.log.connect(self.add_log)
         self.events.progress.connect(self.set_progress)
+        self.events.output.connect(self.show_artifact)
         self.events.done.connect(self.finished)
         self.busy = False
         self.sources = ()
+        self.file_queues = []
         self.overlay_videos = ()
         self.overlay_audio = None
         self.link_badges = {}
@@ -172,30 +305,34 @@ class Studio(QWidget):
         shell.setObjectName('shell')
         layout.addWidget(shell)
         content = QVBoxLayout(shell)
-        content.setContentsMargins(14, 12, 14, 14)
-        content.setSpacing(14)
+        content.setContentsMargins(21, 16, 21, 17)
+        content.setSpacing(10)
 
-        self.title_bar = TitleBar(self, icon)
+        self.title_bar = TitleBar(self)
         content.addWidget(self.title_bar)
 
-        main = QHBoxLayout()
-        main.setSpacing(18)
-        content.addLayout(main, 1)
-
+        workspace = QHBoxLayout()
+        workspace.setSpacing(16)
+        content.addLayout(workspace, 1)
         self.navigation = QListWidget()
         self.navigation.setObjectName('navigation')
-        self.navigation.setFixedWidth(172)
-        main.addWidget(self.navigation)
+        self.navigation.setAccessibleName('Workspaces')
+        self.navigation.setIconSize(QSize(22, 22))
+        self.navigation.setMouseTracking(True)
+        self.navigation.setSpacing(2)
+        self.navigation.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.navigation.setFixedWidth(57)
+        workspace.addWidget(self.navigation)
         self.pages = QStackedWidget()
-        main.addWidget(self.pages, 1)
+        workspace.addWidget(self.pages, 1)
         self.navigation.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.home_page()
         self.add_audio_page()
-        tools = self.new_page('Downloads & batch')
-        tools.setContentsMargins(3, 8, 5, 4)
-        tools.setSpacing(9)
-        tools.addStretch()
-        tools.addWidget(self.label('Smart Downloader', 'section'))
+        downloads = self.new_page('Downloads & batch', scrollable=True)
+        downloads.setContentsMargins(0, 8, 0, 4)
+        downloads.addWidget(self.label('Downloads & batch', 'pageTitle'))
+        tools = self.card(downloads)
+        tools.addWidget(self.label('Online links', 'section'))
         self.url = LinkInput()
         self.url.setPlaceholderText('Paste media links')
         self.url.setAccessibleName('Media links')
@@ -228,21 +365,18 @@ class Studio(QWidget):
         tools.addLayout(formats)
 
         actions = QHBoxLayout()
-        self.button(actions, 'Download video', lambda: self.start('download'), True)
+        self.button(actions, 'Download video', lambda: self.start('download'))
         self.button(actions, 'Download audio', lambda: self.start('audio_download'))
+        self.button(actions, 'MP3 + transcript', lambda: self.start('transcript_download'), True)
         tools.addLayout(actions)
-        tools.addSpacing(5)
-        tools.addWidget(self.divider())
-        tools.addSpacing(5)
+        tools = self.card(downloads)
         tools.addWidget(self.label('Local media', 'section'))
         imported = QHBoxLayout()
-        self.selected = self.label('Drop media here', 'source')
-        self.selected.setMinimumWidth(0)
-        self.selected.setWordWrap(True)
-        imported.addWidget(self.selected, 1)
-        self.button(imported, 'Add files', self.choose_files)
+        self.add_file_queue(tools)
+        self.button(imported, 'Choose files', self.choose_files)
         self.button(imported, 'Add folder', self.choose_media_folder)
-        self.button(imported, 'Clear', lambda: self.set_sources(()))
+        self.button(imported, 'Clear queue', lambda: self.set_sources(()))
+        imported.addStretch()
         tools.addLayout(imported)
         actions = QHBoxLayout()
         self.export_mode = QComboBox()
@@ -254,7 +388,11 @@ class Studio(QWidget):
         self.button(actions, 'Extract audio', lambda: self.start('audio'))
         self.button(actions, 'Export', lambda: self.start(self.export_mode.currentData()), True)
         tools.addLayout(actions)
-        tools.addStretch()
+        transcript_actions = QHBoxLayout()
+        self.button(transcript_actions, 'MP3 + transcript', lambda: self.start('transcript'), True)
+        transcript_actions.addStretch()
+        tools.addLayout(transcript_actions)
+        downloads.addStretch()
 
         self.editor_page('Video Studio', VIDEO)
         self.editor_page('Audio Studio', AUDIO)
@@ -280,7 +418,9 @@ class Studio(QWidget):
         command_palette = QShortcut(QKeySequence('Ctrl+K'), self)
         command_palette.activated.connect(self.choose_page)
 
-        content.addWidget(self.divider())
+        output_panel = self.card(content)
+        output_panel.setContentsMargins(12, 9, 12, 9)
+        output_panel.setSpacing(7)
         output = QHBoxLayout()
         output.addWidget(self.label('Save to', 'fieldLabel'))
         self.out = QLineEdit(self.history.get('output', str(Path.home() / 'Downloads' / APP_NAME)))
@@ -289,10 +429,14 @@ class Studio(QWidget):
         output.addWidget(self.out, 1)
         self.button(output, 'Browse', self.choose_folder)
         self.button(output, 'Open folder', self.open_output)
+        self.view_exports = QPushButton('View exports')
+        self.view_exports.clicked.connect(self.open_dashboard_exports)
+        self.view_exports.hide()
+        output.addWidget(self.view_exports)
         self.activity = QPushButton('Activity')
         self.activity.setCheckable(True)
         output.addWidget(self.activity)
-        content.addLayout(output)
+        output_panel.addLayout(output)
 
         status = QHBoxLayout()
         self.status = self.label('Ready', 'fieldLabel')
@@ -302,80 +446,189 @@ class Studio(QWidget):
         self.bar.setFixedHeight(6)
         self.bar.setTextVisible(False)
         status.addWidget(self.bar, 1)
-        content.addLayout(status)
+        output_panel.addLayout(status)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setPlaceholderText('Processing details appear here.')
         self.log.setFixedHeight(84)
         self.log.hide()
         self.activity.toggled.connect(self.log.setVisible)
-        content.addWidget(self.log)
+        output_panel.addWidget(self.log)
         self.set_progress(0)
         self.apply_theme(self.theme.currentText())
 
-    def new_page(self, title):
+    def new_page(self, title, scrollable=False):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setSpacing(12)
-        self.pages.addWidget(page)
-        self.navigation.addItem(title)
+        if scrollable:
+            page.setObjectName('workspaceContent')
+            scroll = QScrollArea()
+            scroll.setObjectName('workspaceScroll')
+            scroll.setWidgetResizable(True)
+            scroll.setWidget(page)
+            self.pages.addWidget(scroll)
+        else:
+            self.pages.addWidget(page)
+        item = QListWidgetItem()
+        item.setIcon(workspace_icon(WORKSPACE_ICONS[title]))
+        item.setToolTip(title)
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, title)
+        item.setSizeHint(QSize(41, 42))
+        self.navigation.addItem(item)
         return layout
 
     def open_page(self, title):
-        match = self.navigation.findItems(title, Qt.MatchFlag.MatchExactly)
-        if match:
-            self.navigation.setCurrentItem(match[0])
+        for row in range(self.navigation.count()):
+            item = self.navigation.item(row)
+            if item.toolTip() == title:
+                self.navigation.setCurrentItem(item)
+                break
 
     def home_page(self):
-        page = self.new_page('Dashboard')
-        page.addWidget(self.label('What would you like to do?', 'section'))
-        page.addWidget(self.label('Add music or a voiceover to a video', 'fieldLabel'))
-        audio_actions = QHBoxLayout()
-        self.button(audio_actions, 'Add audio to a video', lambda: self.open_page('Add audio to video'), True)
-        self.button(audio_actions, 'Try with sample files', self.open_audio_sample)
-        audio_actions.addStretch()
-        page.addLayout(audio_actions)
-        page.addWidget(self.divider())
-        page.addWidget(self.label('Save an online video or extract audio from local files', 'fieldLabel'))
-        download_actions = QHBoxLayout()
-        self.button(download_actions, 'Downloads & batch', lambda: self.open_page('Downloads & batch'))
-        download_actions.addStretch()
-        page.addLayout(download_actions)
+        page = self.new_page('Dashboard', scrollable=True)
+        page.setContentsMargins(0, 8, 0, 4)
+        page.addWidget(self.label('Export media', 'pageTitle'))
+
+        local = self.card(page)
+        local.addWidget(self.label('1. Add video or audio', 'section'))
+        self.add_file_queue(local)
+        actions = QHBoxLayout()
+        self.button(actions, 'Add local files', self.choose_files)
+        self.button(actions, 'Clear queue', lambda: self.set_sources(()))
+        self.button(actions, 'Paste a video link', self.open_link_workspace)
+        actions.addStretch()
+        local.addLayout(actions)
+
+        actions_panel = self.card(page, 'feature')
+        actions_panel.addWidget(self.label('2. Choose an action', 'section'))
+        actions = QHBoxLayout()
+        self.dashboard_action = QComboBox()
+        self.dashboard_action.setAccessibleName('Export action')
+        for label, operation in (
+            ('MP3 + transcript', 'transcript'), ('Export MP3', AUDIO[1]),
+            ('Export WAV', AUDIO[0]), ('Compress video to MP4', VIDEO[0]),
+            ('Mute video', 'silent'),
+        ):
+            self.dashboard_action.addItem(label, operation)
+        actions.addWidget(self.dashboard_action, 1)
+        self.button(actions, 'Export', lambda: self.start(self.dashboard_action.currentData()), True)
+        actions_panel.addLayout(actions)
+
+        results = self.card(page)
+        self.results_panel = results.parentWidget()
+        results.addWidget(self.label('Exported files', 'section'))
+        self.results_empty = self.label('Your exports will appear here when they’re ready.', 'fieldLabel')
+        results.addWidget(self.results_empty)
+        self.results_list = QListWidget()
+        self.results_list.setObjectName('fileQueue')
+        self.results_list.setAccessibleName('Exported files')
+        self.results_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.results_list.hide()
+        results.addWidget(self.results_list)
         page.addStretch()
 
+    def show_artifact(self, path):
+        item = QListWidgetItem()
+        item.setSizeHint(QSize(0, 38))
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, path.name)
+        self.results_list.insertItem(0, item)
+        row = QFrame()
+        row.setObjectName('fileRow')
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(10, 3, 6, 3)
+        layout.addWidget(FileNameLabel(path), 1)
+        action = 'Read transcript' if path.suffix.lower() == '.txt' else 'Open'
+        button = QPushButton(action)
+        button.setAccessibleName(f'{action}: {path.name}')
+        button.setFixedHeight(29)
+        button.clicked.connect(lambda: self.open_artifact(path))
+        layout.addWidget(button)
+        self.results_list.setItemWidget(item, row)
+        self.results_list.setFixedHeight(38 * min(self.results_list.count(), 3) + 2)
+        self.results_list.scrollToTop()
+        self.results_empty.hide()
+        self.results_list.show()
+        self.view_exports.show()
+        if self.pages.currentIndex() == 0:
+            self.open_dashboard_exports()
+
+    def open_dashboard_exports(self):
+        self.open_page('Dashboard')
+        self.pages.currentWidget().ensureWidgetVisible(self.results_panel, 0, 12)
+
+    def open_artifact(self, path):
+        if path.suffix.lower() == '.txt':
+            try:
+                contents = path.read_text(encoding='utf-8')
+            except (OSError, UnicodeError) as error:
+                QMessageBox.warning(self, 'Cannot read transcript', str(error))
+                return
+            dialog = QDialog(self)
+            dialog.setWindowTitle(path.name)
+            dialog.resize(680, 450)
+            layout = QVBoxLayout(dialog)
+            text = QPlainTextEdit(contents)
+            text.setAccessibleName('Transcript text')
+            text.setReadOnly(True)
+            layout.addWidget(text)
+            close = QPushButton('Close')
+            close.clicked.connect(dialog.accept)
+            layout.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
+            dialog.exec()
+            return
+        if not path.exists() or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve()))):
+            QMessageBox.warning(self, 'Cannot open export', f'Could not open {path.name}.')
+
+    @staticmethod
+    def card(parent, role='surface'):
+        panel = QFrame()
+        panel.setObjectName(role)
+        parent.addWidget(panel)
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(15, 13, 15, 13)
+        layout.setSpacing(7)
+        return layout
+
+    def open_link_workspace(self):
+        self.open_page('Downloads & batch')
+        self.pages.currentWidget().verticalScrollBar().setValue(0)
+        self.url.setFocus()
+
     def editor_page(self, title, tools):
-        page = self.new_page(title)
-        page.addWidget(self.label(title, 'section'))
-        source = self.label('Drop media here', 'source', wrap=True)
-        self.editor_selections = getattr(self, 'editor_selections', [])
-        self.editor_selections.append(source)
-        page.addWidget(source)
+        page = self.new_page(title, scrollable=True)
+        page.addWidget(self.label(title, 'pageTitle'))
+        panel = self.card(page)
+        panel.addWidget(self.label('1. Add files', 'section'))
+        self.add_file_queue(panel)
         import_row = QHBoxLayout()
-        self.button(import_row, 'Add files', self.choose_files)
+        file_filter = {'Video Studio': VIDEO_FILTER, 'Audio Studio': AUDIO_FILTER}.get(title)
+        self.button(import_row, 'Choose files', lambda: self.choose_media_files(file_filter))
         self.button(import_row, 'Add folder', self.choose_media_folder)
         self.button(import_row, 'Clear queue', lambda: self.set_sources(()))
-        page.addLayout(import_row)
+        import_row.addStretch()
+        panel.addLayout(import_row)
+        panel = self.card(page)
+        panel.addWidget(self.label('2. Choose an operation', 'section'))
         actions = QHBoxLayout()
         picker = QComboBox()
         picker.setAccessibleName(f'{title} export preset')
         for tool in tools:
             picker.addItem(tool.label, tool)
-        actions.addWidget(picker, 1)
+        panel.addWidget(picker)
         if tools is not IMAGE:
             timing = QHBoxLayout()
             start = self.timing_control(timing, 'Start')
             duration = self.timing_control(timing, 'Duration')
             duration.setSpecialValueText('Full length')
-            page.addLayout(timing)
-            self.button(actions, 'Run preset', lambda: self.start(self.trimmed_tool(picker.currentData(), start.value(), duration.value())), True)
+            panel.addLayout(timing)
+            self.button(actions, 'Export files', lambda: self.start(self.trimmed_tool(picker.currentData(), start.value(), duration.value())), True)
         else:
-            self.button(actions, 'Run preset', lambda: self.start(picker.currentData()), True)
-        page.addLayout(actions)
+            self.button(actions, 'Export files', lambda: self.start(picker.currentData()), True)
         if tools is VIDEO:
-            audio_actions = QHBoxLayout()
-            self.button(audio_actions, 'Add or replace audio', self.open_audio_from_queue)
-            audio_actions.addStretch()
-            page.addLayout(audio_actions)
+            self.button(actions, 'Add or replace audio', self.open_audio_from_queue)
+        actions.addStretch()
+        panel.addLayout(actions)
         page.addStretch()
 
     def add_audio_page(self):
@@ -492,7 +745,7 @@ class Studio(QWidget):
         return replace(tool, input_options=(*tool.input_options, *input_args), options=options)
 
     def choose_page(self):
-        names = [self.navigation.item(index).text() for index in range(self.navigation.count())]
+        names = [self.navigation.item(index).toolTip() for index in range(self.navigation.count())]
         name, chosen = QInputDialog.getItem(self, 'Command palette', 'Open workspace', names,
                                            self.pages.currentIndex(), False)
         if chosen:
@@ -501,10 +754,12 @@ class Studio(QWidget):
     def refresh_history(self):
         self.history_list.clear()
         try:
-            for time, operation, result in self.history.recent():
-                self.history_list.addItem(f'{time}   |   {operation}   |   {result}')
+            entries = self.history.recent()
         except sqlite3.Error as error:
             self.history_list.addItem(f'History unavailable: {error}')
+            return
+        for time, operation, result in entries:
+            self.history_list.addItem(f'{time}   |   {operation}   |   {result}')
 
     def save_preference(self, name, value):
         try:
@@ -523,7 +778,8 @@ class Studio(QWidget):
                 '#ffffff': '#1c2027', '#20242d': '#eef0f5', '#f8f9fb': '#222731',
                 '#e1e4e9': '#353b47', '#535b68': '#bbc2ce', '#e7e9ee': '#353b48',
                 '#f3f4f7': '#282e38', '#e8ebf0': '#37404e', '#b5bdca': '#626d80',
-                '#ffe5eb': '#532335', '#9c0021': '#ffb4c3', '#f0f2f6': '#303743',
+                '#edf0ef': '#14181d', '#d3dbd7': '#414954', '#f0f2f6': '#303743',
+                '#f8fcff': '#202a36', '#e5f4fc': '#243b4d', '#a7d7f6': '#305470',
                 '#eceef2': '#303543', '#f0f1f4': '#292f38', '#e6e8ec': '#353b47',
                 '#626b79': '#aab2bf',
             }.items():
@@ -634,9 +890,14 @@ class Studio(QWidget):
             self.out.setText(p)
             self.save_preference('output', p)
     def choose_files(self):
-        patterns = ' '.join(f'*{extension}' for extension in MEDIA_EXTENSIONS)
+        self.choose_media_files()
+
+    def choose_media_files(self, file_filter=None):
+        if not file_filter:
+            patterns = ' '.join(f'*{extension}' for extension in MEDIA_EXTENSIONS)
+            file_filter = f'Media ({patterns})'
         paths, _ = QFileDialog.getOpenFileNames(
-            self, 'Select media', '', f'Media ({patterns});;All files (*)',
+            self, 'Select media', '', f'{file_filter};;All files (*)',
         )
         if paths:
             self.add_sources(paths)
@@ -675,16 +936,18 @@ class Studio(QWidget):
 
     def set_sources(self, sources):
         self.sources = tuple(dict.fromkeys(sources))
-        count = len(self.sources)
-        if count == 0:
-            text = 'Drop media here'
-        elif count == 1:
-            text = self.sources[0].name
-        else:
-            text = f'{count} files queued'
-        for label in [self.selected, *self.editor_selections]:
-            label.setText(text)
-            label.setToolTip('\n'.join(str(source) for source in self.sources))
+        for queue in self.file_queues:
+            queue.set_files(self.sources)
+
+    def add_file_queue(self, layout):
+        queue = FileQueue(self.remove_source)
+        self.file_queues.append(queue)
+        layout.addWidget(queue)
+
+    def remove_source(self, path):
+        if not self.busy:
+            self.set_sources(source for source in self.sources if source != path)
+
     def open_output(self):
         try:
             p=Path(self.out.text()).expanduser(); p.mkdir(parents=True,exist_ok=True)
@@ -702,15 +965,22 @@ class Studio(QWidget):
         if self.busy:return
         self.url.commit()
         urls = tuple(self.link_badges)
-        if mode in ('download', 'audio_download') and not urls:
-            return QMessageBox.warning(self, 'Links required', 'Paste one or more YouTube links.')
+        if mode in LINK_MODES and not urls:
+            return QMessageBox.warning(self, 'Links required', 'Paste one or more supported video links.')
         sources = self.sources if sources is None else sources
-        if mode not in ('download','audio_download') and not sources:return QMessageBox.warning(self,'Media required','Choose one or more media files first.')
+        if mode not in LINK_MODES and not sources:return QMessageBox.warning(self,'Media required','Choose one or more media files first.')
         self.busy=True
         self.url.setEnabled(False)
         self.link_queue.setEnabled(False)
+        for queue in self.file_queues:
+            queue.setEnabled(False)
         for b in self.buttons:b.setEnabled(False)
-        self.current_operation = mode.label if isinstance(mode, (Tool, AudioOverlay)) else mode.replace('_', ' ').title()
+        if isinstance(mode, (Tool, AudioOverlay)):
+            self.current_operation = mode.label
+        elif mode in ('transcript', 'transcript_download'):
+            self.current_operation = 'MP3 + transcript'
+        else:
+            self.current_operation = mode.replace('_', ' ').title()
         self.set_progress(-1)
         self.add_log(f'Starting {self.current_operation}')
         args=(mode,urls,Path(self.out.text()).expanduser(),self.quality.currentText(),self.audio.currentText().lower(),sources)
@@ -719,6 +989,8 @@ class Studio(QWidget):
         self.busy=False
         self.url.setEnabled(True)
         self.link_queue.setEnabled(True)
+        for queue in self.file_queues:
+            queue.setEnabled(True)
         for b in self.buttons:b.setEnabled(True)
         self.set_progress(0 if error else 100)
         try:
@@ -752,12 +1024,17 @@ class Studio(QWidget):
     def command(self,args):
         proc=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,errors='replace',creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         if proc.returncode:raise RuntimeError(proc.stderr[-2500:] or proc.stdout[-2500:])
+
+    def report_output(self, path):
+        self.events.log.emit(str(path))
+        self.events.output.emit(path)
+
     def work(self, mode, urls, out, quality, audio, sources):
         downloaded = []
         try:
             out.mkdir(parents=True, exist_ok=True)
             ffmpeg = self.ffmpeg()
-            is_download = mode in ('download', 'audio_download')
+            is_download = mode in LINK_MODES
             items = urls if is_download else sources
             failures = 0
             for index, item in enumerate(items):
@@ -766,15 +1043,18 @@ class Studio(QWidget):
                         def progress(fraction):
                             self.events.progress.emit(int((index + fraction) * 100 / len(items)))
 
-                        video = self.download_link(ffmpeg, mode, item, out, quality, audio, progress)
-                        if video:
-                            downloaded.append(video)
+                        media = self.download_link(ffmpeg, mode, item, out, quality, audio, progress)
+                        self.report_output(media)
+                        if mode == 'transcript_download':
+                            self.transcribe(ffmpeg, media)
+                        elif mode == 'download':
+                            downloaded.append(media)
                     elif isinstance(mode, Tool):
                         output = export_tool(ffmpeg, mode, item, out, self.command, self.unique)
-                        self.events.log.emit(str(output))
+                        self.report_output(output)
                     elif isinstance(mode, AudioOverlay):
                         output = overlay_audio(ffmpeg, mode, item, out, self.command, self.unique)
-                        self.events.log.emit(str(output))
+                        self.report_output(output)
                     else:
                         self.export_file(ffmpeg, mode, out, audio, item)
                 except Exception as error:
@@ -784,7 +1064,8 @@ class Studio(QWidget):
                 self.events.progress.emit((index + 1) * 100 // len(items))
             summary = ''
             if failures:
-                kind = 'links downloaded' if is_download else 'files fully exported'
+                kind = ('MP3 and transcript exports completed' if mode in ('transcript', 'transcript_download')
+                        else 'links downloaded' if is_download else 'files fully exported')
                 summary = f'{len(items) - failures} of {len(items)} {kind}. See Activity for details.'
             self.events.done.emit(summary, downloaded)
         except Exception as error:
@@ -821,12 +1102,13 @@ class Studio(QWidget):
         deno = bundled_engine('deno')
         if deno:
             options['js_runtimes'] = {'deno': {'path': deno}}
-        if mode == 'audio_download':
+        if mode in ('audio_download', 'transcript_download'):
+            codec = 'mp3' if mode == 'transcript_download' else audio
             options['format'] = 'bestaudio/best'
             options['postprocessors'] = [{
                 'key': 'FFmpegExtractAudio',
-                'preferredcodec': audio,
-                'preferredquality': '320' if audio == 'mp3' else '0',
+                'preferredcodec': codec,
+                'preferredquality': '320' if codec == 'mp3' else '0',
             }]
         else:
             cap = '' if quality == 'Best available' else f'[height<={quality}]'
@@ -836,12 +1118,30 @@ class Studio(QWidget):
 
         files = [file for file in target.iterdir()
                  if file.is_file() and file.suffix.lower() in MEDIA_EXTENSIONS]
+        if mode == 'transcript_download':
+            files = [file for file in files if file.suffix.lower() == '.mp3']
         if not files:
             raise RuntimeError('No completed media file found.')
-        self.events.log.emit(str(target))
-        if mode == 'download':
-            return max(files, key=lambda file: file.stat().st_size)
-        return None
+        return max(files, key=lambda file: file.stat().st_size)
+
+    def transcribe(self, ffmpeg, audio):
+        python = sys.executable
+        if getattr(sys, 'frozen', False):
+            python = shutil.which('python') or shutil.which('py')
+        if not python:
+            raise RuntimeError('Install Python and faster-whisper to generate transcripts. The MP3 was saved.')
+        self.events.progress.emit(-1)
+        self.events.log.emit(f'Generating transcript for {audio.name}. The first run may download the speech model.')
+        with TemporaryDirectory(dir=audio.parent) as staging:
+            pcm = Path(staging) / 'speech.wav'
+            transcript = Path(staging) / f'{audio.stem}.txt'
+            self.command([ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin',
+                          '-i', str(audio), '-vn', '-ac', '1', '-ar', '16000',
+                          '-c:a', 'pcm_s16le', str(pcm)])
+            self.command([python, '-c', TRANSCRIBE_SCRIPT, str(pcm), str(transcript)])
+            destination = self.unique(audio.with_suffix('.txt'))
+            transcript.rename(destination)
+        self.report_output(destination)
 
     def export_file(self, ffmpeg, mode, out, audio, source):
         if mode == 'vocals':
@@ -854,7 +1154,8 @@ class Studio(QWidget):
             stem_dir.mkdir(exist_ok=True)
             target = self.unique(stem_dir / source.stem)
             self.command([python, '-m', 'demucs', '--two-stems', 'vocals', '-o', str(target), str(source)])
-            self.events.log.emit(str(target))
+            for output in sorted(target.rglob('*.wav')):
+                self.report_output(output)
             return
 
         base = [ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-n', '-i', str(source)]
@@ -868,7 +1169,9 @@ class Studio(QWidget):
                               '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:a', 'aac',
                               '-b:a', '192k', '-movflags', '+faststart', str(output)])
                 outputs.append(output)
-            if mode in ('audio', 'both'):
+            if mode in ('audio', 'both', 'transcript'):
+                if mode == 'transcript':
+                    audio = 'mp3'
                 codecs = {
                     'wav': ['-c:a', 'pcm_s24le', '-ar', '48000', '-ac', '2'],
                     'mp3': ['-c:a', 'libmp3lame', '-b:a', '320k'],
@@ -890,7 +1193,9 @@ class Studio(QWidget):
             for output in outputs:
                 destination = self.unique(out / output.name)
                 output.rename(destination)
-                self.events.log.emit(str(destination))
+                self.report_output(destination)
+                if mode == 'transcript':
+                    self.transcribe(ffmpeg, destination)
     def closeEvent(self,event):
         if self.busy:event.ignore(); QMessageBox.information(self,'Processing','Please finish the current operation before closing.')
         else:event.accept()

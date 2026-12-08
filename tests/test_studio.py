@@ -1,5 +1,6 @@
 ﻿import os
 import shutil
+from importlib.util import find_spec
 import math
 from array import array
 import subprocess
@@ -11,8 +12,8 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QMimeData
-from PySide6.QtWidgets import QApplication
-from app import Studio
+from PySide6.QtWidgets import QApplication, QPushButton
+from app import FileQueue, Studio
 from studio_history import StudioHistory
 from studio_tools import AUDIO, IMAGE, VIDEO, AudioOverlay, export_tool, overlay_audio
 
@@ -57,6 +58,66 @@ class StudioChecks(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     window.download_link("ffmpeg", "download", url, self.root, "Best available", "wav", lambda _: None)
             downloader.assert_not_called()
+        window.close()
+
+    def test_local_file_queue_shows_imported_files_and_removes_one(self):
+        window = Studio(self.root)
+        window.open_page("Video Studio")
+        queue = window.pages.currentWidget().findChild(FileQueue)
+        self.assertFalse(queue.empty.isHidden())
+        sources = [self.root / "A very long video filename.mp4", self.root / "Another clip.mp4"]
+        for source in sources:
+            source.touch()
+
+        with patch("app.QFileDialog.getOpenFileNames", return_value=([str(source) for source in sources], "")):
+            window.choose_files()
+
+        self.assertEqual(queue.count.text(), "2 files added")
+        self.assertEqual(queue.files.count(), 2)
+        first_row = queue.files.itemWidget(queue.files.item(0))
+        first_row.findChild(QPushButton).click()
+        self.assertEqual(window.sources, (sources[1],))
+        self.assertEqual(queue.count.text(), "1 file added")
+        window.open_page("Downloads & batch")
+        self.assertEqual(window.pages.currentWidget().findChild(FileQueue).files.count(), 1)
+        window.set_sources(())
+        self.assertFalse(queue.empty.isHidden())
+        window.close()
+
+    def test_link_transcript_uses_mp3_regardless_of_audio_selection(self):
+        window = Studio(self.root)
+        with patch("yt_dlp.YoutubeDL") as downloader:
+            def write_mp3(*args, **kwargs):
+                target = Path(downloader.call_args.args[0]["outtmpl"]).parent
+                (target / "Video.mp3").touch()
+
+            downloader.return_value.__enter__.return_value.extract_info.side_effect = write_mp3
+            media = window.download_link("ffmpeg", "transcript_download", "https://youtu.be/example",
+                                         self.root, "Best available", "wav", lambda _: None)
+            options = downloader.call_args.args[0]
+            self.assertEqual(options["postprocessors"][0]["preferredcodec"], "mp3")
+            self.assertEqual(media.name, "Video.mp3")
+        window.close()
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg is required")
+    @unittest.skipUnless(find_spec("numpy"), "The optional transcription engine requires NumPy")
+    def test_local_transcript_exports_mp3_and_utf8_text(self):
+        window = Studio(self.root)
+        source = self.root / "source.wav"
+        ffmpeg = window.ffmpeg()
+        window.command([ffmpeg, "-f", "lavfi", "-i", "sine=frequency=440", "-t", "1", str(source)])
+        (self.root / "faster_whisper.py").write_text(
+            "from types import SimpleNamespace\n"
+            "class WhisperModel:\n"
+            "    def __init__(self, *args, **kwargs): pass\n"
+            "    def transcribe(self, audio, **kwargs):\n"
+            "        return iter([SimpleNamespace(text='  Café ')]), None\n",
+            encoding="utf-8",
+        )
+        with patch.dict(os.environ, {"PYTHONPATH": str(self.root), "PYTHONUTF8": "1"}):
+            window.export_file(ffmpeg, "transcript", self.root, "wav", source)
+        self.assertGreater((self.root / "source_audio.mp3").stat().st_size, 0)
+        self.assertEqual((self.root / "source_audio.txt").read_text(encoding="utf-8"), "Café\n")
         window.close()
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg and FFprobe are required")
