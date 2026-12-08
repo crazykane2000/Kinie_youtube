@@ -1,4 +1,4 @@
-﻿# Install Catpops Media Studio Pro on Windows
+# Install Catpops Media Studio Pro on Windows
 
 This guide covers running the source on **64-bit Windows** and building a portable executable. The development setup and dependency lock were tested with **64-bit Python 3.14** on Windows 11.
 
@@ -43,11 +43,11 @@ python -m venv .venv
 ## 3. Launch and test with the sample files
 
 1. Double-click `run.bat` or run `.\run.bat` in PowerShell from the project folder.
-2. Choose **Dashboard → Try with sample files**.
+2. Open **Add audio to video** from the icon sidebar and click **Load sample files**.
 3. Leave **Replace original sound** selected and click **Save new video**.
-4. Click **Open folder** and play `Sample video_with_audio.mp4`.
+4. Click **Open folder** (or **View exports**) and play `Sample video_with_audio.mp4`.
 
-Use **Browse** next to **Save to** if you want to select a different output folder.
+Use **Browse** next to **Save to** if you want to select a different output folder. To use **MP3 + transcript** locally, install the optional transcription engine once with `.\.venv\Scripts\python.exe -m pip install faster-whisper`.
 
 ## Troubleshooting
 
@@ -69,7 +69,7 @@ If you received `CatpopsMediaStudio_Standalone_Setup.exe` from the publisher, op
 - Run `build_installer.bat` with Inno Setup 6 available to create `dist\CatpopsMediaStudio_Setup.exe`. [Inno Setup downloads](https://jrsoftware.org/inno-setup/downloads)
 - The portable EXE and the older `CatpopsMediaStudio_Setup.exe` include Python. Install FFmpeg, FFprobe, and Deno separately for those builds. To bundle them, use the [standalone NSIS build](DISTRIBUTION.md).
 
-Before distributing a build, review the [third-party notices](../THIRD_PARTY_NOTICES.txt).
+Before distributing a build, review the [GPL-3.0-or-later license](../LICENSE), [third-party notices](../THIRD_PARTY_NOTICES.txt), and [distribution guide](DISTRIBUTION.md).
 
 ## Run the automated checks
 

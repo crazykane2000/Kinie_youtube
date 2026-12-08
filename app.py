@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 import sys, os, shutil, sqlite3, subprocess, threading
 from dataclasses import replace
 from pathlib import Path

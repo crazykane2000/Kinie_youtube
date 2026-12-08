@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Streaming, CPU-only reference analysis. All inferred events are estimates."""
 import csv
 import html

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """In-app color comparison with a bounded, CPU-only FFmpeg preview stream."""
 import json
 from pathlib import Path

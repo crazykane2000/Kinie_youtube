@@ -1,4 +1,6 @@
-﻿"""FFmpeg export tool specifications shared by the desktop workspaces."""
+﻿# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""FFmpeg export tool specifications shared by the desktop workspaces."""
 from dataclasses import dataclass
 from pathlib import Path
 import shutil

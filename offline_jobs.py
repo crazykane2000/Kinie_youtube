@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Worker-side execution for the offline workspaces."""
 from dataclasses import dataclass, replace
 from pathlib import Path

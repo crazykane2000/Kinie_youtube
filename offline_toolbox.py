@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Additional batch and streaming FFmpeg tools."""
 import json
 import math

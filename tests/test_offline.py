@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Real-media smoke checks for the offline workspaces."""
 import os
 from pathlib import Path

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Editable text captions and ASS-based animations rendered by FFmpeg/libass."""
 from dataclasses import dataclass, replace
 import re

@@ -1,9 +1,11 @@
-Catpops Media Studio Pro - dependency inventory
+Catpops Media Studio Pro - dependency and third-party license inventory
 
-Catpops application code is offered under the GNU GPL version 3 or later.
+Catpops application code is licensed under the GNU General Public License version 3 or later (GPL-3.0-or-later). See LICENSE for the full license text.
 https://github.com/crazykane2000/Kinie_youtube
 
-Qt for Python (PySide6 and Shiboken): LGPLv3/GPLv3 or commercial terms.
+Bundled and external components retain their own licenses:
+
+Qt for Python (PySide6-Essentials and shiboken6): LGPLv3 / GPLv3 or commercial terms. QtWebEngine modules are excluded from the frozen build in CatpopsMediaStudio.spec.
 https://doc.qt.io/qtforpython-6/licenses.html
 
 yt-dlp: The upstream source is under the Unlicense. Bundled dependencies and distribution formats can have separate terms.
@@ -12,17 +14,24 @@ https://github.com/yt-dlp/yt-dlp#license
 PyInstaller: GPL with a special exception for bundles built with PyInstaller. Bundled components retain their own terms.
 https://pyinstaller.org/en/stable/license.html
 
-FFmpeg and FFprobe: Included in the standalone installer as separate programs. Licensing depends on the exact build and enabled components. The local Gyan essentials build reports GPL-enabled, version-3 configuration. Refer to BUNDLED_COMPONENTS.txt for the exact installed binary versions and hashes.
+FFmpeg and FFprobe: Included in the standalone installer as separate programs. Licensing depends on the exact build and enabled components. The local Gyan essentials build reports GPL-enabled, version-3 configuration. Refer to BUNDLED_COMPONENTS.txt for the exact installed binary versions and hashes, and third-party-licenses/FFmpeg.txt for the packaged license text.
 https://www.ffmpeg.org/legal.html
 https://www.gyan.dev/ffmpeg/builds/
 
-Deno: Included in the standalone installer as a separate program. Deno's MIT license and upstream dependency records apply.
+Deno: Included in the standalone installer as a separate program. Deno's MIT license (third-party-licenses/Deno.txt) and upstream dependency records apply.
 https://github.com/denoland/deno/blob/main/LICENSE.md
 
-NSIS: The standalone installer uses NSIS, including its LZMA compression component. Consult the NSIS license page for its component-specific terms.
+NSIS: The standalone installer uses NSIS, including its LZMA compression component. See third-party-licenses/NSIS.txt and the NSIS license page for component-specific terms.
 https://nsis.sourceforge.io/License
 
-Inno Setup: Used only by the separate legacy setup target. The compiler installed for that target reported non-commercial use only.
+Inno Setup: Used only by the separate legacy setup target (installer/CatpopsMediaStudio.iss). The compiler installed for that target reported non-commercial use only.
 https://jrsoftware.org/inno-setup
 
-Python is bundled by PyInstaller. Review Python and the locked transitive dependencies individually before any public distribution. This inventory does not constitute a completed redistribution review.
+Python and locked Python dependencies (requirements-lock.txt): Bundled by PyInstaller. The standalone build script copies Python's LICENSE.txt (third-party-licenses/Python.txt) and license/notice files from locked .dist-info packages into third-party-licenses/. Review Python and all transitive dependencies individually before any public distribution.
+
+Optional user-installed engines (excluded from CatpopsMediaStudio.spec and NOT bundled in the standalone installer):
+- faster-whisper (MIT) and its runtime dependencies (such as ctranslate2, onnxruntime, and numpy) for optional local MP3 + transcript generation.
+- demucs (MIT) for optional AI vocal separation.
+Users who install optional engines separately must comply with those packages' licenses.
+
+This inventory does not constitute a completed redistribution review. See docs/DISTRIBUTION.md before publishing any binary build.

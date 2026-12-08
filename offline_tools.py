@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """FFmpeg filters and lightweight reference project exports."""
 from pathlib import Path
 from tempfile import TemporaryDirectory

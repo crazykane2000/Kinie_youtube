@@ -1,4 +1,6 @@
-﻿"""Local storage for operation summaries and application preferences."""
+﻿# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Local storage for operation summaries and application preferences."""
 import sqlite3
 from contextlib import closing
 

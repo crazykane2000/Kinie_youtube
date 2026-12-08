@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Compact Qt controls for the offline processing workspaces."""
 from dataclasses import replace
 import json
