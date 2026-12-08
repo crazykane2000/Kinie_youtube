@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)] [string] $FFmpegRoot,
     [Parameter(Mandatory)] [string] $DenoExecutable,
     [Parameter(Mandatory)] [string] $DenoLicense,
-    [Parameter(Mandatory)] [string] $MakeNsis
+    [Parameter(Mandatory)] [string] $MakeNsis,
+    [string] $OutputRoot = 'dist/standalone'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,7 +16,11 @@ $ffmpeg = (Resolve-Path -LiteralPath (Join-Path $FFmpegRoot 'bin/ffmpeg.exe')).P
 $ffprobe = (Resolve-Path -LiteralPath (Join-Path $FFmpegRoot 'bin/ffprobe.exe')).Path
 $ffmpegLicense = (Resolve-Path -LiteralPath (Join-Path $FFmpegRoot 'LICENSE')).Path
 $python = Join-Path $project '.venv/Scripts/python.exe'
-$destination = Join-Path $project 'dist/standalone'
+$destination = if ([IO.Path]::IsPathRooted($OutputRoot)) {
+    [IO.Path]::GetFullPath($OutputRoot)
+} else {
+    [IO.Path]::GetFullPath((Join-Path $project $OutputRoot))
+}
 $build = Join-Path $destination 'CatpopsMediaStudio'
 $setup = Join-Path $destination 'CatpopsMediaStudio_Standalone_Setup.exe'
 
@@ -35,11 +40,20 @@ try {
     if (Test-Path -LiteralPath $pythonLicense) {
         Copy-Item -LiteralPath $pythonLicense -Destination (Join-Path $licenses 'Python.txt')
     }
+    $lockedPackages = Get-Content -LiteralPath 'requirements-lock.txt' | ForEach-Object { (($_ -split '==')[0]) -replace '-', '_' }
     Get-ChildItem -Directory -Path (Join-Path $project '.venv/Lib/site-packages') -Filter '*.dist-info' | ForEach-Object {
         $metadata = $_
+        if (($metadata.BaseName -split '-', 2)[0] -notin $lockedPackages) { return }
         $componentLicense = Join-Path $metadata.FullName 'licenses'
+        $packageDestination = Join-Path $licenses $metadata.BaseName
         if (Test-Path -LiteralPath $componentLicense) {
-            Copy-Item -LiteralPath $componentLicense -Destination (Join-Path $licenses $metadata.BaseName) -Recurse
+            Copy-Item -LiteralPath $componentLicense -Destination $packageDestination -Recurse
+        }
+        $rootLicenses = @(Get-ChildItem -LiteralPath $metadata.FullName -File |
+            Where-Object { $_.Name -match '^(license|copying|notice)(\.|$)' })
+        if ($rootLicenses.Count) {
+            New-Item -ItemType Directory -Force -Path $packageDestination | Out-Null
+            Copy-Item -LiteralPath $rootLicenses.FullName -Destination $packageDestination
         }
     }
     $nsisLicense = Join-Path (Split-Path -Parent $MakeNsis) 'COPYING'
@@ -58,6 +72,8 @@ try {
         ''
     }
     $inventory | Set-Content -Encoding utf8 (Join-Path $build 'BUNDLED_COMPONENTS.txt')
+    $bundleTest = Start-Process -FilePath (Join-Path $build 'CatpopsMediaStudio.exe') -ArgumentList '--verify-bundle' -WindowStyle Hidden -Wait -PassThru
+    if ($bundleTest.ExitCode) { throw "Bundled offline smoke test failed ($($bundleTest.ExitCode))." }
     & $MakeNsis "/DAPP_BUILD_DIR=$build" "/DSETUP_EXE=$setup" 'installer/CatpopsStandalone.nsi'
     if ($LASTEXITCODE) { throw 'NSIS failed.' }
     Get-FileHash -LiteralPath $setup -Algorithm SHA256

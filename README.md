@@ -31,6 +31,28 @@ The project can build `CatpopsMediaStudio_Standalone_Setup.exe` with Python, FFm
 
 Local media editing works offline after setup. Online downloads need internet access and platform availability can change. Download only media you are authorized to obtain.
 
+### Offline reference and editing tools
+
+Hover over the sidebar icons to find the studios. Add a local file, run an action,
+then use **View exports** to open the result. The local queue is shared across
+workspaces.
+
+| Workspace | Start here |
+| --- | --- |
+| **Video Analyzer** | Analyze a reference with the default cut threshold. Inspect estimated scenes, camera motion, palettes and audio, or select package outputs before running. Edit a scene's start or end before exporting it. |
+| **Color Studio** | Add a video to see a silent live preview. Play, pause or seek while adjusting the grade, and drag the comparison slider between the original and graded image. **Save comparison** and **Save preview clip** create separate files. Full exports keep the source resolution. |
+| **Storyboard Studio** | Choose a grid and export format. Enable scene boundaries for scene-based pages, or use **Extract frame** for a full-resolution timestamped image. |
+| **Caption Studio** | Import captions or enter cue text and timestamps, then choose a preset. Export SRT, VTT, ASS, or burn the captions into a video. Word animation timings are estimates. |
+| **Prompt Builder** | Choose a template and enter your own descriptions. Measurements come from the reference and the app does not infer subjects or settings. |
+| **Media Toolbox** | Choose an operation for the queued files. Merge and sequence tools use queue order, and the numbering tool makes copies. |
+
+**Settings → Offline processing mode** controls video sampling and worker threads.
+Lite is the default. Analyzer sampling may be overridden for fast cuts. **Cancel
+job** stops local processing and keeps exports that have already completed.
+The six offline workspaces use FFmpeg, FFprobe, Qt and Python's standard library.
+The older optional speech-to-text and vocal separation features have separate
+external engine requirements.
+
 ### MP3 and transcripts
 
 For local media, open **Dashboard → Add local files**, select an action, and click

@@ -14,11 +14,12 @@ OutFile "${SETUP_EXE}"
 InstallDir "$LOCALAPPDATA\Programs\Catpops Media Studio Pro"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "0.1.1.0"
+VIProductVersion "0.2.1.0"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "FileDescription" "Catpops Media Studio Pro Installer"
-VIAddVersionKey "FileVersion" "0.1.1"
-VIAddVersionKey "ProductVersion" "0.1.1"
+VIAddVersionKey "FileVersion" "0.2.1"
+VIAddVersionKey "ProductVersion" "0.2.1"
+VIAddVersionKey "LegalCopyright" "Catpops contributors (GPL-3.0-or-later)"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "INSTALLATION_AGREEMENT.txt"
@@ -47,7 +48,7 @@ Section "Catpops Media Studio Pro"
     CreateShortcut "$SMPROGRAMS\${APP_NAME}\Catpops Media Studio Pro.lnk" "$INSTDIR\CatpopsMediaStudio.exe"
     CreateShortcut "$SMPROGRAMS\${APP_NAME}\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
     WriteRegStr HKCU "${APP_KEY}" "DisplayName" "${APP_NAME}"
-    WriteRegStr HKCU "${APP_KEY}" "DisplayVersion" "0.1.1"
+    WriteRegStr HKCU "${APP_KEY}" "DisplayVersion" "0.2.1"
     WriteRegStr HKCU "${APP_KEY}" "Publisher" "Catpops"
     WriteRegStr HKCU "${APP_KEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${APP_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'

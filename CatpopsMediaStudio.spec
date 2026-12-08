@@ -5,6 +5,8 @@ data.append(('assets/kinie-yt.png', 'assets'))
 data.append(('assets/samples', 'assets/samples'))
 analysis = Analysis(
     ['app.py'], binaries=binaries, datas=data, hiddenimports=hidden_imports,
+    excludes=['faster_whisper', 'ctranslate2', 'onnxruntime', 'torch', 'tensorflow',
+              'numpy', 'cv2', 'PIL', 'PySide6.QtWebEngineCore', 'PySide6.QtWebEngineWidgets'],
     noarchive=False,
 )
 archive = PYZ(analysis.pure)

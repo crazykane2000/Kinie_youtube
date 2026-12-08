@@ -6,10 +6,13 @@ from urllib.parse import parse_qs, urlparse
 from PySide6.QtCore import QObject, Signal, Qt, QStandardPaths, QSize, QByteArray, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QComboBox, QDialog, QFileDialog, QProgressBar, QPlainTextEdit, QMessageBox, QFrame, QScrollArea, QListWidget, QListWidgetItem, QStackedWidget, QInputDialog, QDoubleSpinBox, QSizePolicy)
+from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QCheckBox, QComboBox, QDialog, QFileDialog, QProgressBar, QPlainTextEdit, QMessageBox, QFrame, QScrollArea, QListWidget, QListWidgetItem, QStackedWidget, QInputDialog, QDoubleSpinBox, QSizePolicy)
 
 from studio_history import StudioHistory
 from studio_tools import AUDIO, VIDEO, IMAGE, AudioOverlay, Tool, export_tool, has_audio, overlay_audio
+from offline_analysis import MODES, analyze
+from offline_jobs import OfflineJob, Cancelled, run_job
+from offline_ui import OfflineWorkspaces
 
 APP_NAME = 'Catpops Media Studio Pro'
 LINK_MODES = ('download', 'audio_download', 'transcript_download')
@@ -58,6 +61,12 @@ WORKSPACE_ICONS = {
     'Image Studio': 'M3 4h18v16H3z M3 17l5-5 4 4 3-3 6 6 M16 8h.01',
     'History': 'M12 7v5l3 2 M12 3a9 9 0 1 0 .01 0z',
     'Settings': 'M4 6h16M4 12h16M4 18h16 M8 4v4m8 2v4m-6 2v4',
+    'Video Analyzer': 'M3 3v18h18 M7 17v-5m5 5V7m5 10v-7',
+    'Color Studio': 'M12 3C9 8 5 11 5 15a7 7 0 0 0 14 0c0-4-4-7-7-12z M8 15a4 4 0 0 0 4 4',
+    'Storyboard Studio': 'M3 4h18v16H3z M3 12h18 M12 4v16',
+    'Caption Studio': 'M3 5h18v14H3z M6 13h4m-4 3h4m4-3h4m-4 3h4',
+    'Prompt Builder': 'M5 3h10l4 4v14H5z M8 11h8m-8 4h8m-8 3h5',
+    'Media Toolbox': 'M3 8h18v12H3z M8 8V4h8v4 M3 13h18 M10 12v3h4v-3',
 }
 
 
@@ -71,6 +80,9 @@ QListWidget#navigation::item { padding: 0 10px; border-radius: 3px; }
 QListWidget#navigation::item:hover { background: #f0f2f6; }
 QListWidget#navigation::item:selected { background: #dcfa78; }
 QListWidget#navigation:focus { border: 1px solid #727d91; }
+QListWidget#navigation QScrollBar:vertical { width: 5px; background: transparent; }
+QListWidget#navigation QScrollBar::handle:vertical { background: #b5bdca; border-radius: 2px; min-height: 24px; }
+QListWidget#navigation QScrollBar::add-line:vertical, QListWidget#navigation QScrollBar::sub-line:vertical { height: 0; }
 QFrame#surface { background: #ffffff; border: 1px solid #e1e4e9; border-radius: 3px; }
 QFrame#feature { background: qlineargradient(x1:0, y1:1, x2:1, y2:0, stop:0 #f8fcff, stop:0.56 #e5f4fc, stop:1 #a7d7f6); border-radius: 3px; }
 QLabel#pageTitle { font-size: 25px; font-weight: 500; }
@@ -115,6 +127,12 @@ class Events(QObject):
     log = Signal(str)
     progress = Signal(int)
     output = Signal(object)
+    analysis = Signal(object, object)
+    prompt = Signal(object)
+    caption = Signal(str)
+    region = Signal(object, object, bytes)
+    sources_changed = Signal(object)
+    busy_changed = Signal(bool)
     done = Signal(str, object)
 
 def workspace_icon(path):
@@ -291,6 +309,7 @@ class Studio(QWidget):
         self.events.output.connect(self.show_artifact)
         self.events.done.connect(self.finished)
         self.busy = False
+        self.cancel_requested = threading.Event()
         self.sources = ()
         self.file_queues = []
         self.overlay_videos = ()
@@ -321,7 +340,7 @@ class Studio(QWidget):
         self.navigation.setMouseTracking(True)
         self.navigation.setSpacing(2)
         self.navigation.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.navigation.setFixedWidth(57)
+        self.navigation.setFixedWidth(63)
         workspace.addWidget(self.navigation)
         self.pages = QStackedWidget()
         workspace.addWidget(self.pages, 1)
@@ -369,6 +388,8 @@ class Studio(QWidget):
         self.button(actions, 'Download audio', lambda: self.start('audio_download'))
         self.button(actions, 'MP3 + transcript', lambda: self.start('transcript_download'), True)
         tools.addLayout(actions)
+        self.keep_subtitles = QCheckBox('Download available subtitle tracks with video')
+        tools.addWidget(self.keep_subtitles)
         tools = self.card(downloads)
         tools.addWidget(self.label('Local media', 'section'))
         imported = QHBoxLayout()
@@ -397,6 +418,8 @@ class Studio(QWidget):
         self.editor_page('Video Studio', VIDEO)
         self.editor_page('Audio Studio', AUDIO)
         self.editor_page('Image Studio', IMAGE)
+        self.offline = OfflineWorkspaces(self)
+        self.events.analysis.connect(self.offline.display_analysis)
         history_page = self.new_page('History')
         history_page.addWidget(self.label('Processing history', 'section'))
         self.history_list = QListWidget()
@@ -410,6 +433,13 @@ class Studio(QWidget):
         self.theme.setCurrentText(self.history.get('theme', 'Light'))
         self.theme.currentTextChanged.connect(self.change_theme)
         settings.addWidget(self.theme)
+        settings.addWidget(self.label('Offline processing mode', 'section'))
+        self.performance = QComboBox()
+        self.performance.addItems(MODES)
+        self.performance.setCurrentText(self.history.get('performance', 'Lite'))
+        self.performance.currentTextChanged.connect(lambda mode: self.save_preference('performance', mode))
+        settings.addWidget(self.performance)
+        settings.addWidget(self.label('Lite uses one CPU thread and fewer samples. Balanced and Professional increase analysis sampling and encoding threads.', 'fieldLabel', wrap=True))
         toggle_navigation = QPushButton('Toggle sidebar')
         toggle_navigation.clicked.connect(lambda: self.navigation.setVisible(not self.navigation.isVisible()))
         settings.addWidget(toggle_navigation)
@@ -446,6 +476,10 @@ class Studio(QWidget):
         self.bar.setFixedHeight(6)
         self.bar.setTextVisible(False)
         status.addWidget(self.bar, 1)
+        self.cancel_button = QPushButton('Cancel job')
+        self.cancel_button.clicked.connect(self.cancel_job)
+        self.cancel_button.hide()
+        status.addWidget(self.cancel_button)
         output_panel.addLayout(status)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
@@ -938,6 +972,7 @@ class Studio(QWidget):
         self.sources = tuple(dict.fromkeys(sources))
         for queue in self.file_queues:
             queue.set_files(self.sources)
+        self.events.sources_changed.emit(self.sources)
 
     def add_file_queue(self, layout):
         queue = FileQueue(self.remove_source)
@@ -970,12 +1005,16 @@ class Studio(QWidget):
         sources = self.sources if sources is None else sources
         if mode not in LINK_MODES and not sources:return QMessageBox.warning(self,'Media required','Choose one or more media files first.')
         self.busy=True
+        self.events.busy_changed.emit(True)
+        self.cancel_requested.clear()
+        self.cancel_button.setEnabled(mode not in LINK_MODES)
+        self.cancel_button.setVisible(mode not in LINK_MODES)
         self.url.setEnabled(False)
         self.link_queue.setEnabled(False)
         for queue in self.file_queues:
             queue.setEnabled(False)
         for b in self.buttons:b.setEnabled(False)
-        if isinstance(mode, (Tool, AudioOverlay)):
+        if isinstance(mode, (Tool, AudioOverlay, OfflineJob)):
             self.current_operation = mode.label
         elif mode in ('transcript', 'transcript_download'):
             self.current_operation = 'MP3 + transcript'
@@ -983,10 +1022,15 @@ class Studio(QWidget):
             self.current_operation = mode.replace('_', ' ').title()
         self.set_progress(-1)
         self.add_log(f'Starting {self.current_operation}')
-        args=(mode,urls,Path(self.out.text()).expanduser(),self.quality.currentText(),self.audio.currentText().lower(),sources)
+        args = (mode, urls, Path(self.out.text()).expanduser().resolve(), self.quality.currentText(),
+                self.audio.currentText().lower(), sources, MODES[self.performance.currentText()],
+                self.keep_subtitles.isChecked())
         threading.Thread(target=self.work,args=args,daemon=True).start()
     def finished(self, error, downloaded):
         self.busy=False
+        self.events.busy_changed.emit(False)
+        cancelled = self.cancel_requested.is_set() and error == 'Cancelled.'
+        self.cancel_button.hide()
         self.url.setEnabled(True)
         self.link_queue.setEnabled(True)
         for queue in self.file_queues:
@@ -994,14 +1038,17 @@ class Studio(QWidget):
         for b in self.buttons:b.setEnabled(True)
         self.set_progress(0 if error else 100)
         try:
-            result = 'Needs attention' if error else 'Completed'
+            result = 'Cancelled' if cancelled else 'Needs attention' if error else 'Completed'
             self.history.record(self.current_operation, result)
             self.refresh_history()
         except sqlite3.Error as storage_error:
             self.add_log(f'Could not save history: {storage_error}')
         if downloaded:
             self.add_sources(downloaded)
-        if error:
+        if cancelled:
+            self.status.setText('Cancelled')
+            self.add_log('Cancelled. Any completed files are still available.')
+        elif error:
             self.status.setText('Check activity')
             self.activity.setChecked(True)
             self.add_log(error)
@@ -1021,34 +1068,81 @@ class Studio(QWidget):
         p=shutil.which('ffmpeg')
         if not p:raise RuntimeError('Install FFmpeg using setup.bat, then reopen the application.')
         return p
-    def command(self,args):
-        proc=subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,errors='replace',creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-        if proc.returncode:raise RuntimeError(proc.stderr[-2500:] or proc.stdout[-2500:])
+
+    def ffprobe(self):
+        path = bundled_engine('ffprobe') or shutil.which('ffprobe')
+        if not path:
+            executable = Path(self.ffmpeg()).with_name('ffprobe.exe')
+            if executable.is_file():
+                return str(executable)
+            raise RuntimeError('FFprobe is required for offline video analysis.')
+        return path
+
+    def cancel_job(self):
+        self.cancel_requested.set()
+        self.cancel_button.setEnabled(False)
+        self.status.setText('Cancelling')
+
+    def check_cancel(self):
+        if self.cancel_requested.is_set():
+            raise Cancelled('Cancelled.')
+
+    def capture(self, args, cwd=None, diagnostic=False):
+        self.check_cancel()
+        flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              stdin=subprocess.DEVNULL, cwd=cwd, creationflags=flags) as process:
+            try:
+                while True:
+                    try:
+                        stdout, stderr = process.communicate(timeout=.2)
+                        break
+                    except subprocess.TimeoutExpired:
+                        self.check_cancel()
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate()
+        self.check_cancel()
+        if process.returncode:
+            raise RuntimeError((stderr[-2500:] or stdout[-2500:]).decode(errors='replace'))
+        return stderr if diagnostic else stdout
+
+    def command(self, args, cwd=None):
+        self.capture(args, cwd)
 
     def report_output(self, path):
         self.events.log.emit(str(path))
         self.events.output.emit(path)
 
-    def work(self, mode, urls, out, quality, audio, sources):
+    def work(self, mode, urls, out, quality, audio, sources, performance=None, keep_subtitles=False):
         downloaded = []
         try:
             out.mkdir(parents=True, exist_ok=True)
+            if shutil.disk_usage(out).free < 64 * 1024 * 1024:
+                raise RuntimeError('Free at least 64 MB on the output drive before processing.')
             ffmpeg = self.ffmpeg()
             is_download = mode in LINK_MODES
             items = urls if is_download else sources
             failures = 0
             for index, item in enumerate(items):
                 try:
+                    self.check_cancel()
                     if is_download:
                         def progress(fraction):
                             self.events.progress.emit(int((index + fraction) * 100 / len(items)))
 
-                        media = self.download_link(ffmpeg, mode, item, out, quality, audio, progress)
+                        media = self.download_link(ffmpeg, mode, item, out, quality, audio, progress, keep_subtitles)
                         self.report_output(media)
                         if mode == 'transcript_download':
                             self.transcribe(ffmpeg, media)
                         elif mode == 'download':
                             downloaded.append(media)
+                            if keep_subtitles:
+                                for subtitle in sorted(media.parent.glob('*.vtt')):
+                                    self.report_output(subtitle)
+                    elif isinstance(mode, OfflineJob):
+                        run_job(self, ffmpeg, item, out, mode, performance or MODES['Lite'])
                     elif isinstance(mode, Tool):
                         output = export_tool(ffmpeg, mode, item, out, self.command, self.unique)
                         self.report_output(output)
@@ -1057,9 +1151,11 @@ class Studio(QWidget):
                         self.report_output(output)
                     else:
                         self.export_file(ffmpeg, mode, out, audio, item)
+                except Cancelled:
+                    raise
                 except Exception as error:
                     failures += 1
-                    name = item if is_download else item.name
+                    name = item if is_download else item.name if item else 'Captions'
                     self.events.log.emit(f'{name}: {error}')
                 self.events.progress.emit((index + 1) * 100 // len(items))
             summary = ''
@@ -1071,7 +1167,7 @@ class Studio(QWidget):
         except Exception as error:
             self.events.done.emit(str(error), downloaded)
 
-    def download_link(self, ffmpeg, mode, url, out, quality, audio, progress):
+    def download_link(self, ffmpeg, mode, url, out, quality, audio, progress, keep_subtitles=False):
         from uuid import uuid4
         from yt_dlp import YoutubeDL
 
@@ -1102,6 +1198,8 @@ class Studio(QWidget):
         deno = bundled_engine('deno')
         if deno:
             options['js_runtimes'] = {'deno': {'path': deno}}
+        if mode == 'download' and keep_subtitles:
+            options.update(writesubtitles=True, subtitleslangs=['all', '-live_chat'], subtitlesformat='vtt')
         if mode in ('audio_download', 'transcript_download'):
             codec = 'mp3' if mode == 'transcript_download' else audio
             options['format'] = 'bestaudio/best'
@@ -1198,7 +1296,9 @@ class Studio(QWidget):
                     self.transcribe(ffmpeg, destination)
     def closeEvent(self,event):
         if self.busy:event.ignore(); QMessageBox.information(self,'Processing','Please finish the current operation before closing.')
-        else:event.accept()
+        else:
+            self.offline.grade_preview.shutdown()
+            event.accept()
 
 def verify_standalone_bundle():
     ffmpeg = bundled_engine('ffmpeg')
@@ -1212,6 +1312,10 @@ def verify_standalone_bundle():
     def check(args):
         subprocess.run(args, check=True, timeout=45, capture_output=True, creationflags=creation_flags)
 
+    def capture(args):
+        return subprocess.run(args, check=True, timeout=45, capture_output=True,
+                              creationflags=creation_flags).stdout
+
     try:
         check([deno, '--version'])
         with TemporaryDirectory() as directory:
@@ -1219,8 +1323,9 @@ def verify_standalone_bundle():
             video = samples / 'Sample video.mp4'
             task = AudioOverlay(samples / 'Sample music.wav', True)
             result = overlay_audio(ffmpeg, task, video, out, check, lambda path: path)
-            return 0 if has_audio(ffmpeg, result) else 1
-    except (OSError, RuntimeError, subprocess.SubprocessError):
+            analysis = analyze(ffmpeg, ffprobe, result, MODES['Lite'], .24, capture, lambda: None, lambda _: None)
+            return 0 if analysis['sampled_frames'] and analysis['audio_analysis'] and has_audio(ffmpeg, result) else 1
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         return 1
 
 
